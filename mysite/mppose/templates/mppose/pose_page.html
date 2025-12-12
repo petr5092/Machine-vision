@@ -1,0 +1,157 @@
+{% extends 'opencv/base.html' %}
+{% block title %}MediaPipe Pose — {{ asset.media_file.name }}{% endblock %}
+
+{% block content %}
+<h2>MediaPipe Pose: {{ asset.media_file.name }}</h2>
+
+<div class="grid" style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
+  <!-- Левый блок: серверный стрим с наложением -->
+  <div class="card" style="padding:12px; border:1px solid #eee; border-radius:12px;">
+    <h3 style="margin:0 0 8px 0;">Видео со скелетом</h3>
+    <img id="preview" alt="pose stream"
+         style="max-width:100%; border-radius:8px; border:1px solid #eee;"
+         src="{% url 'mppose:pose_stream' asset.id %}">
+  </div>
+
+  <!-- Правый блок: 3D скелет в браузере -->
+  <div class="card" style="padding:12px; border:1px solid #eee; border-radius:12px; position:relative;">
+    <h3 style="margin:0 0 8px 0;">3D-скелет</h3>
+    <canvas id="pose3d" style="width:100%; height:480px; border:1px solid #eee; border-radius:8px;"></canvas>
+    <!-- Скрытый <video> с исходником для MediaPipe JS -->
+    <video id="srcVideo" src="{{ asset.media_file.url }}" muted playsinline style="display:none"></video>
+  </div>
+</div>
+
+<!-- Three.js и MediaPipe Tasks -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script type="module">
+  import {FilesetResolver, PoseLandmarker} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3";
+
+  const canvas = document.getElementById('pose3d');
+  const video  = document.getElementById('srcVideo');
+
+  // --- Three.js сцена ---
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+  function resizeRenderer() {
+    const rect = canvas.getBoundingClientRect();
+    renderer.setSize(rect.width, rect.height, false);
+    camera.aspect = rect.width / rect.height;
+    camera.updateProjectionMatrix();
+  }
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xf8f9fb);
+  const camera = new THREE.PerspectiveCamera(45, 1.6, 0.1, 100);
+  camera.position.set(0, 0, 8);
+  const light = new THREE.DirectionalLight(0xffffff, 1.0);
+  light.position.set(3, 5, 6);
+  scene.add(light, new THREE.AmbientLight(0xffffff, 0.4));
+
+  // Основа/сетка
+  const grid = new THREE.GridHelper(10, 10, 0xcccccc, 0xeeeeee);
+  grid.rotation.x = Math.PI/2;
+  scene.add(grid);
+
+  // --- Скелет: 33 шарика + линии-соединения ---
+  const JOINTS = 33;
+  const spheres = [];
+  const sphereGeom = new THREE.SphereGeometry(0.06, 16, 16);
+  const sphereMat  = new THREE.MeshStandardMaterial({color:0x2e7d32, metalness:0.1, roughness:0.8});
+  for (let i=0; i<JOINTS; i++){
+    const s = new THREE.Mesh(sphereGeom, sphereMat);
+    s.visible = false;
+    scene.add(s);
+    spheres.push(s);
+  }
+  // Базовые соединения MediaPipe Pose (минимально достаточные)
+  const CONN = [
+    [11,12],[11,13],[13,15],[12,14],[14,16],
+    [11,23],[12,24],[23,24],
+    [23,25],[25,27],[27,29],[27,31],
+    [24,26],[26,28],[28,30],[28,32],
+    [11,12],[0,11],[0,12] // голова к плечам
+  ];
+  const connGroup = new THREE.Group(); scene.add(connGroup);
+  function makeLine() {
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const mat = new THREE.LineBasicMaterial({color:0x444444});
+    return new THREE.Line(geo, mat);
+  }
+  const lines = CONN.map(()=>{ const l=makeLine(); connGroup.add(l); return l; });
+
+  // --- MediaPipe Tasks Pose (в браузере) ---
+  const fileset = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm"
+  );
+  const landmarker = await PoseLandmarker.createFromOptions(fileset, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+    },
+    runningMode: "VIDEO",
+    numPoses: 1
+  });
+
+  // Нормализация координат в 3D-сцене
+  const SCALE_X = 6.0, SCALE_Y = 6.0, SCALE_Z = 6.0;
+  function toVec3(lm){
+    // lm.x,y в [0..1], lm.z ≈ [-]
+    const x = (lm.x - 0.5) * SCALE_X;
+    const y = -(lm.y - 0.5) * SCALE_Y;
+    const z = - (lm.z || 0) * SCALE_Z;
+    return new THREE.Vector3(x,y,z);
+  }
+
+  // Обновление позы
+  function updatePose(results){
+    if (!results || !results.landmarks || results.landmarks.length === 0) {
+      spheres.forEach(s => s.visible = false);
+      lines.forEach(l => l.visible = false);
+      return;
+    }
+    const lm = results.landmarks[0]; // 33 точки
+    for (let i=0;i<JOINTS;i++){
+      const s = spheres[i];
+      if (!lm[i]) { s.visible = false; continue; }
+      const v = toVec3(lm[i]);
+      s.position.copy(v);
+      s.visible = true;
+    }
+    // линии
+    for (let k=0;k<CONN.length;k++){
+      const [a,b] = CONN[k];
+      const l = lines[k];
+      if (!lm[a] || !lm[b]) { l.visible=false; continue; }
+      const va = toVec3(lm[a]), vb = toVec3(lm[b]);
+      const pos = l.geometry.attributes.position;
+      pos.setXYZ(0, va.x, va.y, va.z);
+      pos.setXYZ(1, vb.x, vb.y, vb.z);
+      pos.needsUpdate = true;
+      l.visible = true;
+    }
+  }
+
+  // Рендер-цикл
+  function animate(){ renderer.render(scene, camera); requestAnimationFrame(animate); }
+  animate();
+  window.addEventListener('resize', resizeRenderer); resizeRenderer();
+
+  // Проигрывание видео и инференс по кадрам
+  video.addEventListener('loadeddata', async () => {
+    try { await video.play(); } catch(_) {}
+    let last = 0;
+    async function step(){
+      const now = performance.now();
+      if (video.paused || video.ended) return;
+      if (now - last > 33) { // ~30 FPS
+        const res = landmarker.detectForVideo(video, now);
+        updatePose(res);
+        last = now;
+      }
+      requestAnimationFrame(step);
+    }
+    step();
+  }, {once:true});
+
+  // Автоматически начинать загрузку
+  video.load();
+</script>
+{% endblock %}

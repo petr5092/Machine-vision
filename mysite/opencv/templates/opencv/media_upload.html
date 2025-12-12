@@ -1,0 +1,16 @@
+{% extends 'opencv/base.html' %}
+{% block title %}Загрузка — Медиа CV{% endblock %}
+{% block content %}
+  <h2>Загрузка изображения или видео</h2>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <div class="row">
+      <label>Описание (опционально)</label>
+      {{ form.description }}
+      <label>Файл</label>
+      {{ form.media_file }}
+      <button type="submit" class="btn">Загрузить</button>
+    </div>
+  </form>
+  <p class="muted" style="margin-top:8px">Поддерживаются стандартные форматы изображений и видео.</p>
+{% endblock %}

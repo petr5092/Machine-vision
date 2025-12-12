@@ -1,0 +1,8 @@
+# requirements for this Django project
+# Generated from scanning imports in the repo
+
+Django
+opencv-python
+numpy
+mediapipe
+ultralytics

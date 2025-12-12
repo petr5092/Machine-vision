@@ -1,0 +1,30 @@
+{% extends 'opencv/base.html' %}
+{% block title %}{{ asset.media_file.name }} — Медиа CV{% endblock %}
+{% block content %}
+  <h2>{{ asset.media_file.name }}</h2>
+
+  <p style="margin: 8px 0;">
+    <a class="btn secondary" href="{% url 'opencv:media_detail' asset.id %}">Оригинал</a>
+    <a class="btn" href="{% url 'opencv:media_mask_page' asset.id %}">Открыть HSV-маску</a>
+    <a class="btn" href="{% url 'opencv:media_yolo_page' asset.id %}">Открыть HSV-маску</a>
+     <a class="btn" href="{% url 'opencv:media_yolo_page_my' asset.id %}">Котики</a>
+  </p>
+  <p style="margin-top:12px;">
+    <a class="btn" href="{% url 'mppose:pose_page' asset.id %}">Открыть MediaPipe Pose</a>
+  </p>
+  <div style="max-width:960px">
+    {% with url=asset.media_file.url|lower %}
+      {% if ".mp4" in url or ".mov" in url or ".webm" in url or ".mkv" in url or ".avi" in url %}
+        <video src="{{ asset.media_file.url }}" controls preload="metadata" style="width:100%; border-radius:12px; border:1px solid #eee;"></video>
+      {% else %}
+        <img src="{{ asset.media_file.url }}" alt="media" style="max-width:100%; height:auto; border-radius:12px; border:1px solid #eee;">
+      {% endif %}
+    {% endwith %}
+  </div>
+
+  {% if asset.description %}
+    <p class="muted" style="margin-top:8px">{{ asset.description }}</p>
+  {% endif %}
+
+  <p><a class="btn secondary" href="{% url 'opencv:media_list' %}">← Вернуться к списку</a></p>
+{% endblock %}

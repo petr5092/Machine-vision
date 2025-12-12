@@ -1,0 +1,47 @@
+{% extends 'opencv/base.html' %}
+{% block title %}Hand Tracking — Webcam (Server){% endblock %}
+
+{% block content %}
+<h2>Определение рук (MediaPipe) с веб-камеры</h2>
+
+<div class="card" style="padding:12px; border:1px solid #eee; border-radius:12px; max-width:1100px;">
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+    <label style="display:flex; gap:6px; align-items:center;">
+      <input type="checkbox" id="mirror" checked> Отзеркалить (селфи)
+    </label>
+    <label>Ширина:
+      <input type="number" id="w" min="0" max="1920" step="80" value="1280" style="width:90px;">
+    </label>
+    <label>Высота:
+      <input type="number" id="h" min="0" max="1080" step="60" value="720" style="width:90px;">
+    </label>
+    <button class="btn" id="startBtn">Старт</button>
+    <button class="btn secondary" id="stopBtn">Стоп</button>
+  </div>
+
+  <img id="stream" alt="hands stream"
+       style="max-width:100%; border:1px solid #eee; border-radius:10px;">
+</div>
+
+<script>
+  const img     = document.getElementById('stream');
+  const startBt = document.getElementById('startBtn');
+  const stopBt  = document.getElementById('stopBtn');
+  const mirror  = document.getElementById('mirror');
+  const wEl     = document.getElementById('w');
+  const hEl     = document.getElementById('h');
+
+  function url(){
+    const q = new URLSearchParams();
+    q.set('mirror', mirror.checked ? '1' : '0');
+    const w = Number(wEl.value||0), h = Number(hEl.value||0);
+    if (w>0) q.set('w', String(w));
+    if (h>0) q.set('h', String(h));
+    q.set('t', Date.now()); // перезапуск потока
+    return "{% url 'hand3d:hands_stream' %}?" + q.toString();
+  }
+
+  startBt.addEventListener('click', ()=> { img.src = url(); });
+  stopBt .addEventListener('click', ()=> { img.src = ''; });
+</script>
+{% endblock %}

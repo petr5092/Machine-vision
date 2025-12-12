@@ -1,0 +1,258 @@
+{% extends 'opencv/base.html' %}
+{% block title %}Webcam YOLO{% endblock %}
+{% block content %}
+<h2>Webcam YOLO — детекция с выбором камеры</h2>
+
+<div class="card" style="padding:12px; border:1px solid #eee; border-radius:12px;">
+  <div style="display:flex; flex-wrap:wrap; gap:18px; align-items:start; max-width:100%; margin:0 auto;">
+
+    <!-- Панель управления -->
+    <div class="panel" style="flex:0 0 380px; border:1px solid #eee; border-radius:12px; padding:14px;">
+      <div class="field">
+        <label>Камера</label>
+        <select id="camera"></select>
+      </div>
+
+      <div class="field">
+        <label>Порог уверенности</label>
+        <input id="conf" type="number" step="0.05" min="0" max="1" value="0.4">
+      </div>
+
+      <div class="field">
+        <label>Частота отправки (кадров/с)</label>
+        <input id="fps" type="range" min="1" max="20" value="10">
+        <div class="muted"><span id="fpsv">10</span> fps</div>
+      </div>
+
+      <div class="field">
+        <label>Ширина окна (px)</label>
+        <input id="wpx" type="number" min="640" max="2560" step="40" value="1600">
+        <div class="muted">Высота подстроится автоматически. HiDPI поддерживается.</div>
+      </div>
+
+      <div style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap;">
+        <button class="btn" id="startBtn">Старт</button>
+        <button class="btn secondary" id="stopBtn">Стоп</button>
+        <button class="btn secondary" id="applyBtn">Применить размер</button>
+      </div>
+
+      <p class="muted" style="margin-top:10px">
+        FPS клиента: <span id="cfps">0.0</span> • Задержка сервера: <span id="lat">—</span> мс
+      </p>
+    </div>
+
+    <!-- Видеоплеер -->
+    <div id="playerWrap" style="flex:1; min-width:640px; max-width:calc(100% - 400px); position:relative;">
+      <video id="video" autoplay playsinline muted
+             style="width:100%; height:auto; border-radius:10px; border:1px solid #eee; background:#000; object-fit:contain;"></video>
+      <canvas id="overlay"
+              style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none;"></canvas>
+    </div>
+
+  </div>
+</div>
+
+<style>
+  /* Снимаем ограничение ширины ТОЛЬКО на этой странице */
+  .container { max-width: 100% !important; }
+  .field{ display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
+
+  /* Адаптивность */
+  @media (max-width: 1100px) {
+    .card > div {
+        flex-direction: column;
+    }
+
+    #playerWrap {
+        max-width: 100%;
+        min-width: unset;
+    }
+
+    .panel {
+        flex: 1;
+        width: 100%;
+    }
+  }
+</style>
+
+<script>
+  const video   = document.getElementById('video');
+  const overlay = document.getElementById('overlay');
+  const ctx     = overlay.getContext('2d');
+  const startBtn= document.getElementById('startBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const applyBtn= document.getElementById('applyBtn');
+  const confEl  = document.getElementById('conf');
+  const fpsEl   = document.getElementById('fps');
+  const fpsv    = document.getElementById('fpsv');
+  const cfpsEl  = document.getElementById('cfps');
+  const latEl   = document.getElementById('lat');
+  const wpxEl   = document.getElementById('wpx');
+  const camSel  = document.getElementById('camera');
+  const DETECT_URL = "{% url 'webcam:detect' %}";
+
+  let running=false, loopTimer=null, lastDrawTs=performance.now(), currentStream=null;
+
+  fpsEl.addEventListener('input', ()=> fpsv.textContent = fpsEl.value);
+  applyBtn.addEventListener('click', ()=>{ resizeByWidth(); if (running) startLoop(); });
+  camSel.addEventListener('change', async ()=>{
+    await openCamera(camSel.value);
+    if (running) startLoop();
+  });
+
+  async function listCameras(){
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cams = devices.filter(d => d.kind === 'videoinput');
+    camSel.innerHTML = '';
+    cams.forEach((c, i) => {
+      const opt = document.createElement('option');
+      opt.value = c.deviceId;
+      opt.textContent = c.label || `Камера ${i+1}`;
+      camSel.appendChild(opt);
+    });
+  }
+
+
+  async function openCamera(deviceId){
+    if (currentStream){
+      currentStream.getTracks().forEach(t=>t.stop());
+      currentStream = null;
+    }
+    const constraints = {
+      video: deviceId ? {deviceId: {exact: deviceId}} : {width: {ideal: 1920}, height: {ideal: 1080}},
+      audio: false
+    };
+    currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+    video.srcObject = currentStream;
+    await video.play();
+    resizeByWidth(); // после старта — подогнать видимую ширину/overlay
+  }
+
+  function resizeByWidth(){
+    // 1) задаём ЖЁСТКУЮ ширину блоку плеера — видео масштабируется вместе с ним
+    const targetW = Math.max(640, Math.min(2560, Number(wpxEl.value || 1600)));
+    const player = document.getElementById('playerWrap');
+    player.style.width = targetW + 'px';
+
+    // 2) считаем CSS-высоту по реальному аспекту камеры (если известно)
+    const vw = video.videoWidth  || targetW;
+    const vh = video.videoHeight || Math.round(targetW*9/16);
+    const ratio = vh / vw;
+    const cssW = targetW;
+    const cssH = Math.round(cssW * ratio);
+
+    // 3) overlay: CSS + пиксели с учётом DPR для чёткости
+    overlay.style.width  = cssW + 'px';
+    overlay.style.height = cssH + 'px';
+    const dpr = window.devicePixelRatio || 1;
+    overlay.width  = Math.round(cssW * dpr);
+    overlay.height = Math.round(cssH * dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+
+  // Цвета по классам (стабильные)
+  function colorFor(label){
+    const str = String(label ?? '');
+    let h=0; for (let i=0;i<str.length;i++){ h=((h<<5)-h)+str.charCodeAt(i); h|=0; }
+    h = Math.abs(h) % 360;
+    const s = 85, l = 45;
+    const k=n=> (n + h/30) % 12;
+    const a=s/100*Math.min(l/100,1-l/100);
+    const f=n=> l/100 - a * Math.max(-1, Math.min(k(n)-3, Math.min(9-k(n),1)));
+    const r=Math.round(255*f(0)), g=Math.round(255*f(8)), b=Math.round(255*f(4));
+    return {stroke:`rgb(${r},${g},${b})`, fill:`rgba(${r},${g},${b},0.16)`, tag:`rgba(${r},${g},${b},0.88)`};
+  }
+
+  function drawBoxes(boxes){
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = overlay.width / dpr;
+    const cssH = overlay.height / dpr;
+    ctx.clearRect(0,0,cssW,cssH);
+    ctx.lineWidth = 3;
+    ctx.font = '16px system-ui, -apple-system, Segoe UI, Roboto, Arial';
+
+    boxes.forEach(b=>{
+      const x=b.x1, y=b.y1, w=b.x2-b.x1, h=b.y2-b.y1;
+      const col = colorFor(b.label || b.cls);
+      ctx.strokeStyle = col.stroke;
+      ctx.fillStyle   = col.fill;
+      ctx.fillRect(x,y,w,h);
+      ctx.strokeRect(x,y,w,h);
+
+      const tag = `${b.label ?? b.cls} ${(b.conf*100).toFixed(0)}%`;
+      const tw = ctx.measureText(tag).width + 10;
+      const th = 22;
+      ctx.fillStyle = col.tag;
+      ctx.fillRect(x, y - (th+6), tw, th);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(tag, x + 6, y - 8);
+    });
+  }
+
+  async function detectOnce(){
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = overlay.width / dpr;
+    const cssH = overlay.height / dpr;
+
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.round(cssW);
+    tmp.height = Math.round(cssH);
+    tmp.getContext('2d').drawImage(video, 0, 0, tmp.width, tmp.height);
+    const blob = await new Promise(res=> tmp.toBlob(res, 'image/jpeg', 0.7));
+
+    const form = new FormData();
+    form.append('frame', blob, 'frame.jpg');
+    form.append('conf', confEl.value);
+
+    const t0 = performance.now();
+    const r  = await fetch(DETECT_URL, { method:'POST', body: form });
+    const data = await r.json();
+    const t1 = performance.now();
+
+    latEl.textContent = Math.round(data.latency_ms ?? (t1 - t0));
+    drawBoxes(data.boxes || []);
+
+    const now = performance.now();
+    document.getElementById('cfps').textContent = (1000 / Math.max(now - lastDrawTs, 1)).toFixed(1);
+    lastDrawTs = now;
+  }
+
+
+  function startLoop(){
+    if (running) return;
+    running = true;
+    const tick = async () => {
+      if (!running) return;
+      try { await detectOnce(); } catch(e){ console.error(e); }
+      const interval = 1000 / Number(fpsEl.value || 10);
+      loopTimer = setTimeout(tick, interval);
+    };
+    tick();
+  }
+
+  function stopLoop(){
+    running = false;
+    if (loopTimer) clearTimeout(loopTimer);
+    loopTimer = null;
+    ctx.clearRect(0,0,overlay.width, overlay.height);
+  }
+
+  // Инициализация
+  (async () => {
+    try {
+      // Нужно сначала запросить разрешение, чтобы появились названия камер
+      await openCamera();
+      await listCameras();
+      // Выбрать текущую в селекте, если возможно
+      const track = video.srcObject?.getVideoTracks?.()[0];
+      const id = track?.getSettings?.().deviceId;
+      if (id) camSel.value = id;
+    } catch(err){
+      alert('Не удалось открыть камеру: ' + err);
+    }
+  })();
+
+  document.getElementById('startBtn').addEventListener('click', startLoop);
+  document.getElementById('stopBtn').addEventListener('click', stopLoop);
+</script>
+{% endblock %}

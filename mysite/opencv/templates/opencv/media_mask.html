@@ -1,0 +1,72 @@
+{% extends 'opencv/base.html' %}
+{% block title %}RGB-фильтр — {{ asset.media_file.name }}{% endblock %}
+{% block content %}
+<h2>RGB-фильтр: {{ asset.media_file.name }}</h2>
+
+<div style="display:grid; grid-template-columns: 1fr 320px; gap:16px;">
+  <div>
+    {% with url=asset.media_file.url|lower %}
+      {% if ".mp4" in url or ".mov" in url or ".webm" in url or ".mkv" in url or ".avi" in url %}
+        <div class="card" style="padding:8px; border:1px solid #eee; border-radius:12px; margin-bottom:12px;">
+          <div class="muted">Маска (вне диапазона — чёрное)</div>
+          <img id="imgMask" style="max-width:100%; border-radius:8px; border:1px solid #eee;"
+               src="{% url 'opencv:preview_stream' asset.id 'mask' %}?r1={{r1}}&g1={{g1}}&b1={{b1}}&r2={{r2}}&g2={{g2}}&b2={{b2}}">
+        </div>
+        <div class="card" style="padding:8px; border:1px solid #eee; border-radius:12px;">
+          <div class="muted">Красные рамки</div>
+          <img id="imgBBox" style="max-width:100%; border-radius:8px; border:1px solid #eee;"
+               src="{% url 'opencv:preview_stream' asset.id 'bbox' %}?r1={{r1}}&g1={{g1}}&b1={{b1}}&r2={{r2}}&g2={{g2}}&b2={{b2}}&min_area={{min_area}}">
+        </div>
+        <input type="hidden" id="mode" value="video">
+      {% else %}
+        <div class="card" style="padding:8px; border:1px solid #eee; border-radius:12px; margin-bottom:12px;">
+          <div class="muted">Маска (вне диапазона — чёрное)</div>
+          <img id="imgMask" style="max-width:100%; border-radius:8px; border:1px solid #eee;"
+               src="{% url 'opencv:preview_image' asset.id 'mask' %}?r1={{r1}}&g1={{g1}}&b1={{b1}}&r2={{r2}}&g2={{g2}}&b2={{b2}}">
+        </div>
+        <div class="card" style="padding:8px; border:1px solid #eee; border-radius:12px;">
+          <div class="muted">Красные рамки</div>
+          <img id="imgBBox" style="max-width:100%; border-radius:8px; border:1px solid #eee;"
+               src="{% url 'opencv:preview_image' asset.id 'bbox' %}?r1={{r1}}&g1={{g1}}&b1={{b1}}&r2={{r2}}&g2={{g2}}&b2={{b2}}&min_area={{min_area}}">
+        </div>
+        <input type="hidden" id="mode" value="image">
+      {% endif %}
+    {% endwith %}
+  </div>
+
+<div class="card controls" style="padding:12px; border:1px solid #eee; border-radius:12px;">
+  <div class="field"><label for="r1">R1</label><input id="r1" type="range" min="0" max="255" value="{{r1}}" oninput="upd(this)"></div>
+  <div class="field"><label for="g1">G1</label><input id="g1" type="range" min="0" max="255" value="{{g1}}" oninput="upd(this)"></div>
+  <div class="field"><label for="b1">B1</label><input id="b1" type="range" min="0" max="255" value="{{b1}}" oninput="upd(this)"></div>
+  <div class="field"><label for="r2">R2</label><input id="r2" type="range" min="0" max="255" value="{{r2}}" oninput="upd(this)"></div>
+  <div class="field"><label for="g2">G2</label><input id="g2" type="range" min="0" max="255" value="{{g2}}" oninput="upd(this)"></div>
+  <div class="field"><label for="b2">B2</label><input id="b2" type="range" min="0" max="255" value="{{b2}}" oninput="upd(this)"></div>
+  <div class="field"><label for="min_area">min_area (для рамок)</label><input id="min_area" type="range" min="0" max="5000" value="{{min_area}}" oninput="upd(this)"></div>
+</div>
+
+</div>
+
+<p style="margin-top:14px"><a class="btn secondary" href="{% url 'opencv:media_detail' asset.id %}">← Назад</a></p>
+
+<script>
+  const imgMask = document.getElementById('imgMask');
+  const imgBBox = document.getElementById('imgBBox');
+  const modeEl  = document.getElementById('mode');
+
+  function params() {
+    return `r1=${r('r1')}&g1=${r('g1')}&b1=${r('b1')}&r2=${r('r2')}&g2=${r('g2')}&b2=${r('b2')}&min_area=${r('min_area')}`;
+  }
+  function r(id){ return document.getElementById(id).value; }
+
+  let t;
+  function upd() {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      const isVideo = modeEl.value === 'video';
+      const bump = isVideo ? '' : `&t=${Date.now()}`; // анти-кэш для картинок
+      imgMask.src = imgMask.src.split('?')[0] + '?' + params() + bump;
+      imgBBox.src = imgBBox.src.split('?')[0] + '?' + params() + bump;
+    }, 100);
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends 'opencv/base.html' %}
+{% block title %}YOLO — {{ media_file.media_file.name }}{% endblock %}
+
+{% block content %}
+<h2>Детектор YOLO: {{ media_file.media_file.name }}</h2>
+
+<div style="display:grid; grid-template-columns: 1fr 280px; gap:16px; align-items:start;">
+  <!-- Превью потока -->
+  <div class="card" style="padding:10px; border:1px solid #eee; border-radius:12px;">
+    <img id="yoloStream" alt="YOLO stream"
+         style="max-width:100%; border-radius:8px; border:1px solid #eee;">
+  </div>
+
+  <!-- Панель управления -->
+  <div class="card" style="padding:12px; border:1px solid #eee; border-radius:12px;">
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+      <button class="btn" type="button" onclick="startStream()">Старт</button>
+      <button class="btn secondary" type="button" onclick="stopStream()">Стоп</button>
+      <a class="btn" target="_blank"
+         href="{% url 'opencv:media_yolo_stream_my' media_file.id %}">Открыть поток ↗</a>
+    </div>
+    <p class="muted">
+      Первый запуск может занять несколько секунд — модель загружается.
+    </p>
+    <p class="muted">
+      Если поток остановился, нажмите «Старт» снова.
+    </p>
+  </div>
+</div>
+
+<p style="margin-top:14px">
+  <a class="btn secondary" href="{% url 'opencv:media_detail' media_file.id %}">← Назад к файлу</a>
+</p>
+
+<script>
+  const img = document.getElementById('yoloStream');
+  const STREAM_URL = "{% url 'opencv:media_yolo_stream_my' media_file.id %}";
+
+  function startStream() {
+    // добавляем анти-кэш, чтобы перезапустить соединение
+    img.src = STREAM_URL + "?t=" + Date.now();
+  }
+  function stopStream() {
+    img.src = "";
+  }
+
+  // автозапуск при открытии страницы
+  startStream();
+</script>
+{% endblock %}

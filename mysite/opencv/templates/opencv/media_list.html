@@ -1,0 +1,38 @@
+{% extends 'opencv/base.html' %}
+{% block title %}Загруженные файлы — Медиа CV{% endblock %}
+{% block content %}
+  <h2>Загруженные изображения и видео</h2>
+  <p><a class="btn" href="{% url 'opencv:media_upload' %}">+ Загрузить файл</a></p>
+
+  <div class="grid">
+    {% for a in assets %}
+      <div class="card">
+        <div class="card-media">
+          <a href="{% url 'opencv:media_detail' a.pk %}">
+            {% with url=a.media_file.url|lower %}
+              {% if ".mp4" in url or ".mov" in url or ".webm" in url or ".mkv" in url or ".avi" in url %}
+                <video class="thumb" src="{{ a.media_file.url }}" preload="metadata" muted></video>
+              {% else %}
+                <img class="thumb" src="{{ a.media_file.url }}" alt="media">
+              {% endif %}
+            {% endwith %}
+          </a>
+        </div>
+        <div class="card-body">
+          <div><a href="{% url 'opencv:media_detail' a.pk %}">{{ a.media_file.name }}</a></div>
+          {% if a.description %}<div class="muted">{{ a.description|truncatechars:80 }}</div>{% endif %}
+        </div>
+      </div>
+    {% empty %}
+      <p>Пока ничего не загружено.</p>
+    {% endfor %}
+  </div>
+
+  {% if assets.paginator.num_pages > 1 %}
+    <p style="margin-top:16px">
+      {% if assets.has_previous %}<a class="btn secondary" href="?page={{ assets.previous_page_number }}">Назад</a>{% endif %}
+      <span class="muted">Стр. {{ assets.number }} / {{ assets.paginator.num_pages }}</span>
+      {% if assets.has_next %}<a class="btn secondary" href="?page={{ assets.next_page_number }}">Вперёд</a>{% endif %}
+    </p>
+  {% endif %}
+{% endblock %}
